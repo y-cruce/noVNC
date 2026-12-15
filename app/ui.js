@@ -369,14 +369,14 @@ const UI = {
         UI.initSetting(UI_SETTINGS.STREAM_MODE, encodings.pseudoEncodingStreamingModeAVCSW);
         // UI.initSetting(UI_SETTINGS.HW_PROFILE, UI_SETTING_PROFILE_OPTIONS.BASELINE);
         UI.initSetting(UI_SETTINGS.GOP, this.getSetting('framerate'));
-        if (!localStorage.getItem('cdr_vsq_v3')) {
+        if (!localStorage.getItem('cdr_vsq_v4')) {
             const curVsq = Number(WebUtil.readSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY));
-            if (!Number.isFinite(curVsq) || curVsq <= 32) {
-                WebUtil.writeSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 38);
+            if (!Number.isFinite(curVsq) || curVsq <= 28 || curVsq === 38) {
+                WebUtil.writeSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 31);
             }
-            localStorage.setItem('cdr_vsq_v3', '1');
+            localStorage.setItem('cdr_vsq_v4', '1');
         }
-        UI.initSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 38);
+        UI.initSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 31);
         // UI.initSetting(UI_SETTINGS.PRESET, 3);
 
         UI.toggleKeyboardControls();
