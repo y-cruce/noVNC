@@ -481,8 +481,22 @@ export default class WebRTCController {
         if (video._webglPumpRunning) return true;
         video._webglPumpRunning = true;
 
+        let reader;
+        let stopped = false;
+        let latest;
+        let paint;
+        const releaseFrames = () => {
+            if (paint !== undefined) window.cancelAnimationFrame(paint);
+            latest?.close();
+            latest = null;
+            if (reader) reader.cancel().catch(() => {});
+            reader = null;
+        };
+
         const stopPump = (fallbackToVideo) => {
+            stopped = true;
             video._webglPumpRunning = false;
+            releaseFrames();
             if (video._webglPumpHandle && typeof video.cancelVideoFrameCallback === 'function') {
                 try { video.cancelVideoFrameCallback(video._webglPumpHandle); } catch (e) {}
             }
@@ -498,7 +512,7 @@ export default class WebRTCController {
             }
         };
 
-        const drawFrame = () => {
+        const drawFrame = (source = video) => {
             if (!video._webglPumpRunning || !video.parentNode) {
                 stopPump(false);
                 return false;
@@ -514,7 +528,7 @@ export default class WebRTCController {
                 const vp = curDisplay.screens[0];
                 const rect = this._webrtcScreenRect(screenId);
                 try {
-                    curRenderer.drawVideoFrame(video, rect.x - vp.x, rect.y - vp.y, rect.width, rect.height);
+                    curRenderer.drawVideoFrame(source, rect.x - vp.x, rect.y - vp.y, rect.width, rect.height);
                     video.style.opacity = '0.001';
                 } catch (e) {
                     Log.Warn('WebRTC WebGL CAS render failed, falling back to <video>: ' + e);
@@ -535,12 +549,46 @@ export default class WebRTCController {
             video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
         };
 
+        // The video element can coalesce several decoded frames into one callback.
+        // Keep only the newest frame until the next display refresh.
+        const present = () => {
+            paint = undefined;
+            const frame = latest;
+            latest = null;
+            try {
+                drawFrame(frame);
+            } finally {
+                frame.close();
+            }
+        };
+        const readFrames = async (track) => {
+            try {
+                reader = new window.MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader();
+                while (reader) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    latest?.close();
+                    latest = value;
+                    if (paint === undefined) paint = window.requestAnimationFrame(present);
+                }
+            } catch (e) {
+                Log.Warn('WebRTC frame reader unavailable: ' + e);
+            }
+            if (!stopped) {
+                releaseFrames();
+                renderOne();
+            }
+        };
+
         video._stopWebGLPump = () => stopPump(false);
         document.addEventListener('visibilitychange', onResume);
         window.addEventListener('focus', onResume);
 
-        if (drawFrame()) {
-            video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
+        const track = video.srcObject?.getVideoTracks?.()[0];
+        if (track && window.MediaStreamTrackProcessor) {
+            if (drawFrame()) readFrames(track);
+        } else {
+            renderOne();
         }
         return true;
     }
@@ -606,14 +654,7 @@ export default class WebRTCController {
         if (!slot || transport !== slot.pending) return;
         Log.Info('Pending WebRTC media (screen ' + screenId + ') is playing — promoting');
         const oldLive  = slot.live;
-        const oldVideo = oldLive && oldLive.video;
         if (oldLive) { try { oldLive.stop(); } catch (e) {} }
-        if (oldVideo && typeof oldVideo._stopWebGLPump === 'function') {
-            oldVideo._stopWebGLPump();
-        }
-        if (oldVideo && oldVideo.parentNode) {
-            oldVideo.parentNode.removeChild(oldVideo);
-        }
         slot.live = slot.pending;
         slot.pending = null;
         try { if (slot.live.video) slot.live.video.style.zIndex = '1'; } catch (e) {}

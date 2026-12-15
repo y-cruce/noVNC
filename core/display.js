@@ -349,8 +349,10 @@ export default class Display {
             height = Math.floor((height * this._screens[i].pixelRatio) / 2) * 2;
             if (streamMode === encodings.pseudoEncodingStreamingModeAVCSW) {
                 const mb = Math.ceil(width / 16) * Math.ceil(height / 16);
-                if (width > 3584 || height > 2240 || mb > 29000) {
-                    const sc = Math.min(3584 / width, 2240 / height, Math.sqrt(28800 / mb));
+                // Limit software encoding to about 6.7 MP; WebGL still draws at native DPI.
+                const maxMacroblocks = 26200;
+                if (width > 3584 || height > 2240 || mb > maxMacroblocks) {
+                    const sc = Math.min(3584 / width, 2240 / height, Math.sqrt(maxMacroblocks / mb));
                     width = Math.floor((width * sc) / 16) * 16;
                     height = Math.floor((height * sc) / 16) * 16;
                 }

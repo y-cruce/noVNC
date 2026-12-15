@@ -68,6 +68,7 @@ export default class WebRTCVideoTransport {
             this._pc = null;
         }
         if (this._video) {
+            this._video._stopWebGLPump?.();
             this._video.srcObject = null;
             if (this._video.parentNode) {
                 this._video.parentNode.removeChild(this._video);
