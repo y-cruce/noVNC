@@ -249,6 +249,53 @@ export default class Keyboard {
         }
     }
 
+    _utf8ByteLen(text) {
+        if (typeof TextEncoder !== 'undefined') {
+            return new TextEncoder().encode(text).length;
+        }
+        return text.length * 3;
+    }
+
+    _enqueueClipboardCommit(text, delayMs = 55) {
+        if (!text || !this._rfb || !this._rfb.clipboardPasteFrom) return false;
+        if (this._utf8ByteLen(text) > 262144) return false;
+        if (!this._clipCommitQueue) this._clipCommitQueue = [];
+        // Coalesce consecutive queued commits waiting behind the active one so
+        // rapid IME/voice bursts paste in order without clobbering Xvnc clipboard.
+        if (this._clipCommitInFlight && this._clipCommitQueue.length > 0) {
+            const last = this._clipCommitQueue[this._clipCommitQueue.length - 1];
+            if (this._utf8ByteLen(last.text + text) <= 262144) {
+                last.text += text;
+                last.delayMs = Math.max(last.delayMs, delayMs);
+                return true;
+            }
+        }
+        this._clipCommitQueue.push({ text, delayMs });
+        if (!this._clipCommitInFlight) {
+            this._drainClipboardCommitQueue();
+        }
+        return true;
+    }
+
+    _drainClipboardCommitQueue() {
+        if (!this._clipCommitQueue || this._clipCommitQueue.length === 0) {
+            this._clipCommitInFlight = false;
+            return;
+        }
+        this._clipCommitInFlight = true;
+        const item = this._clipCommitQueue.shift();
+        this._rfb.clipboardPasteFrom(item.text, true);
+        this._clipCommitTimer = setTimeout(() => {
+            this._clipCommitTimer = null;
+            this._sendCtrlV();
+            // Leave a brief gap for remote app to read X11 CLIPBOARD before next queued commit
+            this._clipCommitNextTimer = setTimeout(() => {
+                this._clipCommitNextTimer = null;
+                this._drainClipboardCommitQueue();
+            }, 35);
+        }, item.delayMs);
+    }
+
     _sendUnicodeText(text) {
         if (!text) return;
         let hasNonAscii = false;
@@ -258,11 +305,12 @@ export default class Keyboard {
                 break;
             }
         }
-        // Commit non-ASCII / Chinese / voice text via single-MIME clipboard + Ctrl+V
-        // to avoid exhausting Xvnc 248-keycode dynamic keysym slots.
+        // Commit non-ASCII / Chinese / voice text via serialized single-MIME clipboard + Ctrl+V
+        // to avoid exhausting Xvnc 248-keycode dynamic keysym slots or clobbering rapid commits.
         if (hasNonAscii && this._rfb && this._rfb.clipboardPasteFrom) {
-            this._rfb.clipboardPasteFrom(text, true);
-            setTimeout(() => this._sendCtrlV(), 55);
+            if (this._enqueueClipboardCommit(text, 55)) {
+                return;
+            }
             return;
         }
         for (const ch of text) {
@@ -286,6 +334,10 @@ export default class Keyboard {
         if (!this._rfb || this._rfb._rfbConnectionState !== 'connected' || this._rfb._viewOnly) {
             return;
         }
+        // Never hijack paste inside local noVNC UI inputs (e.g. clipboard panel, settings)
+        if (this._rfb.isLocalEditableFocused && this._rfb.isLocalEditableFocused()) {
+            return;
+        }
         if (this._pendingCmdV) {
             clearTimeout(this._pendingCmdV);
             this._pendingCmdV = null;
@@ -293,6 +345,9 @@ export default class Keyboard {
         const cd = e.clipboardData;
         if (!cd) return;
         e.preventDefault();
+        if (this._rfb.clipboardUp === false) {
+            return;
+        }
         let hasImg = false;
         if (cd.items) {
             for (let i = 0; i < cd.items.length; i++) {
@@ -309,9 +364,12 @@ export default class Keyboard {
             return;
         }
         const txt = cd.getData('text/plain');
-        if (txt && txt.length <= 262144 && this._rfb.clipboardPasteFrom) {
-            this._rfb.clipboardPasteFrom(txt, true);
-            setTimeout(() => this._sendCtrlV(), 80);
+        if (!txt) return;
+        if (this._utf8ByteLen(txt) <= 262144 && this._rfb.clipboardPasteFrom) {
+            this._enqueueClipboardCommit(txt, 80);
+        } else {
+            // Large text (>256KB UTF-8) is synced to X11 by mac-clipboard-sync.py; trigger remote paste.
+            this._sendCtrlV();
         }
     }
 
@@ -357,11 +415,14 @@ export default class Keyboard {
         if (e.isComposing || e.inputType === "insertCompositionText") {
             return;
         }
+        if (e.inputType && (e.inputType.startsWith("delete") || e.inputType.startsWith("history"))) {
+            this._clearTouchInputAsync();
+            return;
+        }
         const text = (typeof e.data === "string" && e.data.length > 0)
             ? e.data
             : (this._touchInput.value || "");
-        if (e.inputType === "insertFromComposition" &&
-            Date.now() - (this._lastCommittedAt || 0) < 120 &&
+        if (Date.now() - (this._lastCommittedAt || 0) < 120 &&
             text === this._lastCommittedText) {
             this._clearTouchInputAsync();
             return;
@@ -826,6 +887,20 @@ export default class Keyboard {
         window.removeEventListener('blur', this._eventHandlers.blur);
         document.removeEventListener('paste', this._eventHandlers.paste);
         clearTimeout(this._caretTimer);
+        if (this._pendingCmdV) {
+            clearTimeout(this._pendingCmdV);
+            this._pendingCmdV = null;
+        }
+        if (this._clipCommitTimer) {
+            clearTimeout(this._clipCommitTimer);
+            this._clipCommitTimer = null;
+        }
+        if (this._clipCommitNextTimer) {
+            clearTimeout(this._clipCommitNextTimer);
+            this._clipCommitNextTimer = null;
+        }
+        this._clipCommitQueue = [];
+        this._clipCommitInFlight = false;
         if (this._onCaretMouseUp) this._screenInput.removeEventListener('mouseup', this._onCaretMouseUp, true);
         if (this._onCaretKeyUp) window.removeEventListener('keyup', this._onCaretKeyUp, true);
         if (this._onCaretFocus) window.removeEventListener('focus', this._onCaretFocus);

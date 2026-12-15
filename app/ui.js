@@ -957,7 +957,7 @@ const UI = {
     videoStreamQuality(event) {
         if (UI.rfb) {
             UI.rfb.videoStreamQuality = Number(event.target.value);
-            if (UI.rfb._applyEncodingChanges) { UI.rfb._applyEncodingChanges(); }
+            if (UI.rfb.updateConnectionSettings) { UI.rfb.updateConnectionSettings(); }
         }
         Log.Debug('Saving quality:', event.target.value, 'Stream mode:', UI.getSetting(UI_SETTINGS.STREAM_MODE));
         Log.Debug('Codec configs:', UI.rfb?.videoCodecConfigurations);
@@ -3371,7 +3371,7 @@ const UI = {
             case 2: // medium
             case 0: // static resolution, but same settings as medium
             default:
-                fps = (fps && Number.isFinite(fps)) ? fps : FPS.MIN;
+                fps = (fps && Number.isFinite(fps)) ? fps : (Number(UI.getSetting('framerate')) || FPS.MAX);
                 forceFramerate(fps);
                 UI.forceSetting('jpeg_video_quality', 7);
                 UI.forceSetting('webp_video_quality', 7);

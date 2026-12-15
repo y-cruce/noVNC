@@ -1416,9 +1416,26 @@ export default class Display {
             const isPureVideo = (q) => q && q[3] && q[2].length > 0 &&
                 q[2].every((x) => x.type === 'video_frame' || x.type === 'flip' || x.type === 'dummy') &&
                 q[2].some((x) => x.type === 'video_frame');
+            const videoScreens = (q) => {
+                const s = new Set();
+                for (const r of q[2]) {
+                    if (r.type === 'video_frame' && r.frame) s.add(r.screenId);
+                }
+                return s;
+            };
+            const supersedes = (older, newer) => {
+                const oldS = videoScreens(older);
+                if (oldS.size === 0) return false;
+                const newS = videoScreens(newer);
+                for (const id of oldS) {
+                    if (!newS.has(id)) return false;
+                }
+                return true;
+            };
             while (this._asyncFrameQueue.length > 1 &&
                    isPureVideo(this._asyncFrameQueue[0]) &&
-                   isPureVideo(this._asyncFrameQueue[1])) {
+                   isPureVideo(this._asyncFrameQueue[1]) &&
+                   supersedes(this._asyncFrameQueue[0], this._asyncFrameQueue[1])) {
                 const stale = this._asyncFrameQueue.shift();
                 for (const r of stale[2]) {
                     if (r.type === 'video_frame' && r.frame) {

@@ -267,24 +267,37 @@ export class WebGLRenderer {
     }
 
     blitQoi(arr, x, y) {
+        this._setVideoOverlayVisible(false);
         this._canvas2D.blitQoi(arr, x, y);
     }
 
     clearRect(x, y, width, height) {
+        this._setVideoOverlayVisible(false);
         this._canvas2D.clearRect(x, y, width, height);
     }
 
     copyImage(oldX, oldY, newX, newY, w, h) {
+        this._setVideoOverlayVisible(false);
         this._canvas2D.copyImage(oldX, oldY, newX, newY, w, h);
     }
 
+    _setVideoOverlayVisible(visible) {
+        if (!this._webglCanvas) return;
+        const want = visible ? '' : 'none';
+        if (this._webglCanvas.style.display !== want) {
+            this._webglCanvas.style.display = want;
+        }
+    }
+
     drawImage(img, x, y, w, h) {
+        this._setVideoOverlayVisible(false);
         this._canvas2D.drawImage(img, x, y, w, h);
     }
 
     drawVideoFrame(frame, x, y, w, h) {
         const renderStart = perfLogger.start('webglRender');
 
+        this._setVideoOverlayVisible(true);
         const gl = this.gl;
         const tg = this._canvas2D._target;
         const fbWidth = tg.width;
@@ -295,10 +308,8 @@ export class WebGLRenderer {
         const pw = Math.max(fbWidth, Math.round(cw * dpr));
         const ph = Math.max(fbHeight, Math.round(ch * dpr));
 
-        // Resize WebGL canvas to native Retina physical pixels when dimensions change
-        if (this._lastWidth !== pw || this._lastHeight !== ph ||
-            this._webglCanvas.style.width !== tg.style.width ||
-            this._webglCanvas.style.height !== tg.style.height) {
+        // Resize WebGL canvas to native Retina physical pixels only when backing dimensions change
+        if (this._lastWidth !== pw || this._lastHeight !== ph) {
             this._resizeWebGLCanvas(pw, ph);
         }
 

@@ -201,6 +201,9 @@ export default class Cursor {
                 const hx = Math.round(hotx / dpr);
                 const hy = Math.round(hoty / dpr);
                 const hiDpiCursor = `image-set(url(${url}) ${dpr}x) ${hx} ${hy}, default`;
+                if (this._target) {
+                    this._target.style.cursor = '';
+                }
                 this._mode.cssCursor = hiDpiCursor;
                 if (this._target && !this._target.style.cursor) {
                     this._mode.cssCursor = `-webkit-${hiDpiCursor}`;
