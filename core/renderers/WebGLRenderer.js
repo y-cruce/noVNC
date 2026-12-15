@@ -28,7 +28,7 @@ export class WebGLRenderer {
       vec3 mn = min(c, min(min(n, s), min(w, e)));
       vec3 mx = max(c, max(max(n, s), max(w, e)));
       vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-5)), 0.0, 1.0));
-      vec3 wgt = amp * (-1.0 / 6.2);
+      vec3 wgt = amp * (-1.0 / 5.4);
       vec3 outC = (c + (n + s + w + e) * wgt) / (1.0 + 4.0 * wgt);
       gl_FragColor = vec4(clamp(outC, 0.0, 1.0), 1.0);
     }

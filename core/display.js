@@ -349,8 +349,8 @@ export default class Display {
             height = Math.floor((height * this._screens[i].pixelRatio) / 2) * 2;
             if (streamMode === encodings.pseudoEncodingStreamingModeAVCSW) {
                 const mb = Math.ceil(width / 16) * Math.ceil(height / 16);
-                if (width > 3072 || height > 1920 || mb > 21200) {
-                    const sc = Math.min(3072 / width, 1920 / height, Math.sqrt(21000 / mb));
+                if (width > 4096 || height > 2304 || mb > 34000) {
+                    const sc = Math.min(4096 / width, 2304 / height, Math.sqrt(33600 / mb));
                     width = Math.floor((width * sc) / 16) * 16;
                     height = Math.floor((height * sc) / 16) * 16;
                 }
