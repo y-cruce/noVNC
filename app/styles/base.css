@@ -967,8 +967,14 @@ select:active {
 }
 
 #noVNC_keyboardinput {
-  width: 1px;
-  height: 1px;
+  width: 2px;
+  height: 2px;
+  position: fixed;
+  left: 120px;
+  top: calc(100vh - 95px);
+  z-index: 1;
+  opacity: 0.01;
+  pointer-events: none;
   background-color: transparent;
   color: transparent;
   border: 0;

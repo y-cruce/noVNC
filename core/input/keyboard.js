@@ -18,9 +18,10 @@ import * as browser from "../util/browser.js";
 
 const thresholdTime = 16;
 export default class Keyboard {
-    constructor(screenInput, touchInput, keyboardInput) {
+    constructor(screenInput, touchInput, keyboardInput, rfb = null) {
         this._screenInput = screenInput;
         this._touchInput = touchInput;
+        this._rfb = rfb;
 
         this._keyDownList = {};         // List of depressed keys
                                         // (even if they are happy)
@@ -48,7 +49,8 @@ export default class Keyboard {
             'compositionstart': this._handleCompositionStart.bind(this),
             'compositionend': this._handleCompositionEnd.bind(this),
             'compositionupdate': this._handleCompositionUpdate.bind(this),
-            'input': this._handleInput.bind(this)
+            'input': this._handleInput.bind(this),
+            'paste': this._handlePaste.bind(this)
         };
 
         // ===== EVENT HANDLERS =====
@@ -194,67 +196,180 @@ export default class Keyboard {
         return 'Unidentified';
     }
 
+    _clearTouchInputAsync() {
+        const ti = this._touchInput;
+        if (!ti) return;
+        setTimeout(() => {
+            if (!this._imeStarted) {
+                ti.value = '';
+            }
+        }, 0);
+    }
+
+    _showImePreedit(text) {
+        let el = document.getElementById('noVNC_ime_preedit');
+        if (!text) {
+            if (el) el.style.display = 'none';
+            return;
+        }
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'noVNC_ime_preedit';
+            el.style.cssText =
+                'position:fixed;z-index:99999;pointer-events:none;padding:3px 9px;border-radius:6px;' +
+                'background:rgba(32,32,30,0.96);color:#f5f5f4;border:1px solid rgba(255,255,255,0.18);' +
+                'box-shadow:0 4px 14px rgba(0,0,0,0.45);font:14px/1.35 -apple-system,BlinkMacSystemFont,sans-serif;' +
+                'text-decoration:underline;text-underline-offset:3px;white-space:pre;max-width:60vw;' +
+                'overflow:hidden;text-overflow:ellipsis';
+            document.body.appendChild(el);
+        }
+        const ti = this._touchInput;
+        const rc = ti ? ti.getBoundingClientRect() : { left: 120, top: window.innerHeight - 95 };
+        const x = Math.max(12, Math.min(window.innerWidth - 160, rc.left || 120));
+        const y = Math.max(8, (rc.top || window.innerHeight - 95) - 30);
+        el.textContent = text;
+        el.style.left = x + 'px';
+        el.style.top = y + 'px';
+        el.style.display = 'block';
+    }
+
+    _sendCtrlV() {
+        if ('MetaLeft' in this._keyDownList) {
+            this._sendKeyEvent(this._keyDownList.MetaLeft, 'MetaLeft', false);
+        }
+        if ('MetaRight' in this._keyDownList) {
+            this._sendKeyEvent(this._keyDownList.MetaRight, 'MetaRight', false);
+        }
+        this._sendKeyEvent(KeyTable.XK_Control_L, 'ControlLeft', true);
+        this._sendKeyEvent(118, 'KeyV', true);
+        this._sendKeyEvent(118, 'KeyV', false);
+        this._sendKeyEvent(KeyTable.XK_Control_L, 'ControlLeft', false);
+        if (this._scheduleCaretSync) {
+            this._scheduleCaretSync(220);
+        }
+    }
+
+    _sendUnicodeText(text) {
+        if (!text) return;
+        let hasNonAscii = false;
+        for (const ch of text) {
+            if (ch.codePointAt(0) > 127) {
+                hasNonAscii = true;
+                break;
+            }
+        }
+        // Commit non-ASCII / Chinese / voice text via single-MIME clipboard + Ctrl+V
+        // to avoid exhausting Xvnc 248-keycode dynamic keysym slots.
+        if (hasNonAscii && this._rfb && this._rfb.clipboardPasteFrom) {
+            this._rfb.clipboardPasteFrom(text, true);
+            setTimeout(() => this._sendCtrlV(), 55);
+            return;
+        }
+        for (const ch of text) {
+            if (ch === '\r') continue;
+            if (ch === '\n') {
+                this._sendKeyStroke(KeyTable.XK_Return, 'Enter');
+                continue;
+            }
+            if (ch === '\t') {
+                this._sendKeyStroke(KeyTable.XK_Tab, 'Tab');
+                continue;
+            }
+            const sym = keysyms.lookup(ch.codePointAt(0));
+            if (sym) {
+                this._sendKeyStroke(sym, 'Unidentified');
+            }
+        }
+    }
+
+    _handlePaste(e) {
+        if (!this._rfb || this._rfb._rfbConnectionState !== 'connected' || this._rfb._viewOnly) {
+            return;
+        }
+        if (this._pendingCmdV) {
+            clearTimeout(this._pendingCmdV);
+            this._pendingCmdV = null;
+        }
+        const cd = e.clipboardData;
+        if (!cd) return;
+        e.preventDefault();
+        let hasImg = false;
+        if (cd.items) {
+            for (let i = 0; i < cd.items.length; i++) {
+                const it = cd.items[i];
+                if (it.kind === 'file' && it.type && it.type.startsWith('image/')) {
+                    hasImg = true;
+                    break;
+                }
+            }
+        }
+        // External mac-clipboard-sync.py populates X11 CLIPBOARD for images; just send Ctrl+V.
+        if (hasImg) {
+            this._sendCtrlV();
+            return;
+        }
+        const txt = cd.getData('text/plain');
+        if (txt && txt.length <= 262144 && this._rfb.clipboardPasteFrom) {
+            this._rfb.clipboardPasteFrom(txt, true);
+            setTimeout(() => this._sendCtrlV(), 80);
+        }
+    }
+
     _handleCompositionStart(e) {
         Log.Debug("Composition started: " + e.data);
         this._imeStarted = true;
         this._lastKeyboardInput = "";
+        if (this._fetchRemoteCaret) {
+            this._fetchRemoteCaret(true);
+        }
+        this._showImePreedit(e.data || "");
     }
 
     _handleCompositionUpdate(e) {
         Log.Debug("Composition update: " + e.data);
-        const oldValue = this._lastKeyboardInput;
-        const newValue = e.data;
-        let diffStart = 0;
-
-        if (this._imeStarted) {
-            this._sendKeyStroke(keysyms.lookup(newValue.charCodeAt(0)), 'Unidentified');
-            this._imeStarted = false;
-        } else {
-            //find position where difference starts
-            for (let i = 0; i < Math.min(oldValue.length, newValue.length); i++) {
-                if (newValue.charAt(i) !== oldValue.charAt(i)) {
-                    break;
-                }
-                diffStart++;
-            }
-
-            //send backspaces if needed
-            Log.Debug("Backspace diffStart: " + diffStart);
-            Log.Debug("Old value: " + oldValue + " Old value length: " + oldValue.length + " New value: " + newValue);
-            for (let bs = oldValue.length - diffStart; bs > 0; bs--) {
-                this._sendKeyStroke(KeyTable.XK_BackSpace, "Backspace");
-            }
-
-            //send new keys
-            for (let i = diffStart; i < newValue.length; i++) {
-                this._sendKeyStroke(keysyms.lookup(newValue.charCodeAt(i)), 'Unidentified');
-            }
-        }
-        this._lastKeyboardInput = newValue;
-        //this._touchInput.focus();
+        this._showImePreedit(typeof e.data === "string" ? e.data : "");
     }
 
     _handleCompositionEnd(e) {
         Log.Debug("Composition ended: " + e.data);
-        this._touchInput.value = '';
+        this._showImePreedit("");
+        const text = (typeof e.data === "string" && e.data.length > 0)
+            ? e.data
+            : (this._touchInput.value || "");
+        this._lastCommittedText = text;
+        this._lastCommittedAt = Date.now();
+        this._imeStarted = false;
+        this._lastKeyboardInput = "";
+        if (text) {
+            if (this._nudgeCaretByText) {
+                this._nudgeCaretByText(text);
+            }
+            this._sendUnicodeText(text);
+        }
+        if (this._scheduleCaretSync) {
+            this._scheduleCaretSync(220);
+        }
+        this._clearTouchInputAsync();
     }
 
     _handleInput(e) {
-        //input event occurs only when keyup keydown events don't prevent default
-        //IME events will make this happen, for example
-        //IME changes can back out old characters and replace, thus send differential if IME
-        //otherwise send new characters
         Log.Debug("Current buffer: " + this._touchInput.value + " Input: " + e.data + " isComposing: " + e.isComposing + " input.type: " + e.inputType);
-        if (!e.isComposing && e.inputType !== "insertCompositionText") {
-            Log.Debug("Non-IME input change, sending new characters");
-            const newValue = e.data;
-
-            for (let i = 0; i < newValue?.length; i++) {
-                this._sendKeyStroke(keysyms.lookup(newValue.charCodeAt(i)), 'Unidentified');
-            }
-
-            this._touchInput.value = '';
+        if (e.isComposing || e.inputType === "insertCompositionText") {
+            return;
         }
+        const text = (typeof e.data === "string" && e.data.length > 0)
+            ? e.data
+            : (this._touchInput.value || "");
+        if (e.inputType === "insertFromComposition" &&
+            Date.now() - (this._lastCommittedAt || 0) < 120 &&
+            text === this._lastCommittedText) {
+            this._clearTouchInputAsync();
+            return;
+        }
+        if (text) {
+            this._sendUnicodeText(text);
+        }
+        this._clearTouchInputAsync();
     }
 
     _keyboardInputReset() {
@@ -325,19 +440,115 @@ export default class Keyboard {
             return;
         }
 
-        // Translate MacOs CMD based shortcuts to their CTRL based counterpart
-        if (
-            browser.isMac() &&
-            this._translateShortcuts &&
-            code !== "MetaLeft" && code !== "MetaRight" &&
-            e.metaKey && !e.ctrlKey && !e.altKey
-        ) {
-            this._sendKeyEvent(this._keyDownList["MetaLeft"], "MetaLeft", false);
-            this._sendKeyEvent(this._keyDownList["MetaRight"], "MetaRight", false);
-            this._sendKeyEvent(KeyTable.XK_Control_L, "ControlLeft", true);
-            this._sendKeyEvent(keysym, code, true);
-            stopEvent(e);
-            return;
+        // Full macOS keyboard ergonomics (Cmd/Ctrl/Option + Shift selection + browser Cmd+R/Q/H/M passthrough)
+        if (browser.isMac() && this._translateShortcuts) {
+            const sendCombo = (sym, keyCode, ctrl, shift) => {
+                const hc = 'ControlLeft' in this._keyDownList;
+                const hcr = 'ControlRight' in this._keyDownList;
+                const ha = 'AltLeft' in this._keyDownList;
+                const har = 'AltRight' in this._keyDownList;
+                const hs = 'ShiftLeft' in this._keyDownList || 'ShiftRight' in this._keyDownList;
+                if ('MetaLeft' in this._keyDownList) {
+                    this._sendKeyEvent(this._keyDownList.MetaLeft, 'MetaLeft', false);
+                }
+                if ('MetaRight' in this._keyDownList) {
+                    this._sendKeyEvent(this._keyDownList.MetaRight, 'MetaRight', false);
+                }
+                if (hc) this._sendKeyEvent(this._keyDownList.ControlLeft, 'ControlLeft', false);
+                if (hcr) this._sendKeyEvent(this._keyDownList.ControlRight, 'ControlRight', false);
+                if (ha) this._sendKeyEvent(this._keyDownList.AltLeft, 'AltLeft', false);
+                if (har) this._sendKeyEvent(this._keyDownList.AltRight, 'AltRight', false);
+                if (ctrl) this._sendKeyEvent(KeyTable.XK_Control_L, 'ControlLeft', true);
+                if (shift && !hs) this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', true);
+                this._sendKeyEvent(sym, keyCode, true);
+                this._sendKeyEvent(sym, keyCode, false);
+                if (shift && !hs) this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', false);
+                if (ctrl) this._sendKeyEvent(KeyTable.XK_Control_L, 'ControlLeft', false);
+                if (hc) this._sendKeyEvent(KeyTable.XK_Control_L, 'ControlLeft', true);
+                if (hcr) this._sendKeyEvent(KeyTable.XK_Control_R, 'ControlRight', true);
+                if (ha) this._sendKeyEvent(KeyTable.XK_Mode_switch, 'AltLeft', true);
+                if (har) this._sendKeyEvent(KeyTable.XK_ISO_Level3_Shift, 'AltRight', true);
+            };
+
+            // Suppress bare MetaLeft/MetaRight forwarding to Alt_L on macOS
+            if (code === 'MetaLeft' || code === 'MetaRight') {
+                stopEvent(e);
+                return;
+            }
+
+            // 1) Cmd+<key> (with Shift selection support & browser Cmd+R/Q/H/M passthrough)
+            if (code !== 'ShiftLeft' && code !== 'ShiftRight' &&
+                e.metaKey && !e.ctrlKey && !e.altKey) {
+                if (code === 'ArrowLeft') { sendCombo(KeyTable.XK_Home, 'Home', false, e.shiftKey); stopEvent(e); return; }
+                if (code === 'ArrowRight') { sendCombo(KeyTable.XK_End, 'End', false, e.shiftKey); stopEvent(e); return; }
+                if (code === 'ArrowUp') { sendCombo(KeyTable.XK_Home, 'Home', true, e.shiftKey); stopEvent(e); return; }
+                if (code === 'ArrowDown') { sendCombo(KeyTable.XK_End, 'End', true, e.shiftKey); stopEvent(e); return; }
+                if (code === 'Backspace') {
+                    sendCombo(KeyTable.XK_Home, 'Home', false, true);
+                    sendCombo(KeyTable.XK_BackSpace, 'Backspace', false, false);
+                    stopEvent(e);
+                    return;
+                }
+                if (code === 'KeyR' || code === 'KeyQ' || code === 'KeyH' || code === 'KeyM') {
+                    return;
+                }
+                if (code === 'KeyV' && !e.shiftKey) {
+                    if ('MetaLeft' in this._keyDownList) {
+                        this._sendKeyEvent(this._keyDownList.MetaLeft, 'MetaLeft', false);
+                    }
+                    if ('MetaRight' in this._keyDownList) {
+                        this._sendKeyEvent(this._keyDownList.MetaRight, 'MetaRight', false);
+                    }
+                    if (this._pendingCmdV) clearTimeout(this._pendingCmdV);
+                    this._pendingCmdV = setTimeout(() => {
+                        this._pendingCmdV = null;
+                        this._sendCtrlV();
+                    }, 100);
+                    return;
+                }
+                const km = /^Key([A-Z])$/.exec(code);
+                if (km) {
+                    keysym = km[1].charCodeAt(0) + (e.shiftKey ? 0 : 32);
+                }
+                sendCombo(keysym, code, true, e.shiftKey);
+                stopEvent(e);
+                return;
+            }
+
+            // 2) Ctrl+<key> (macOS Cocoa / Emacs line editing; Ctrl+C stays untouched for SIGINT)
+            if (code !== 'ControlLeft' && code !== 'ControlRight' &&
+                e.ctrlKey && !e.metaKey && !e.altKey) {
+                if (code === 'KeyA') { sendCombo(KeyTable.XK_Home, 'Home', false, false); stopEvent(e); return; }
+                if (code === 'KeyE') { sendCombo(KeyTable.XK_End, 'End', false, false); stopEvent(e); return; }
+                if (code === 'KeyB') { sendCombo(KeyTable.XK_Left, 'ArrowLeft', false, false); stopEvent(e); return; }
+                if (code === 'KeyF') { sendCombo(KeyTable.XK_Right, 'ArrowRight', false, false); stopEvent(e); return; }
+                if (code === 'KeyP') { sendCombo(KeyTable.XK_Up, 'ArrowUp', false, false); stopEvent(e); return; }
+                if (code === 'KeyN') { sendCombo(KeyTable.XK_Down, 'ArrowDown', false, false); stopEvent(e); return; }
+                if (code === 'KeyD') { sendCombo(KeyTable.XK_Delete, 'Delete', false, false); stopEvent(e); return; }
+                if (code === 'KeyH') { sendCombo(KeyTable.XK_BackSpace, 'Backspace', false, false); stopEvent(e); return; }
+                if (code === 'KeyK') {
+                    sendCombo(KeyTable.XK_End, 'End', false, true);
+                    sendCombo(KeyTable.XK_BackSpace, 'Backspace', false, false);
+                    stopEvent(e);
+                    return;
+                }
+                if (code === 'KeyU') {
+                    sendCombo(KeyTable.XK_Home, 'Home', false, true);
+                    sendCombo(KeyTable.XK_BackSpace, 'Backspace', false, false);
+                    stopEvent(e);
+                    return;
+                }
+                if (code === 'KeyW') { sendCombo(KeyTable.XK_BackSpace, 'Backspace', true, false); stopEvent(e); return; }
+            }
+
+            // 3) Option+<Arrow/Backspace/Delete> (with Shift word selection support)
+            if (code !== 'AltLeft' && code !== 'AltRight' &&
+                e.altKey && !e.metaKey && !e.ctrlKey) {
+                if (code === 'ArrowLeft') { sendCombo(KeyTable.XK_Left, 'ArrowLeft', true, e.shiftKey); stopEvent(e); return; }
+                if (code === 'ArrowRight') { sendCombo(KeyTable.XK_Right, 'ArrowRight', true, e.shiftKey); stopEvent(e); return; }
+                if (code === 'Backspace') { sendCombo(KeyTable.XK_BackSpace, 'Backspace', true, false); stopEvent(e); return; }
+                if (code === 'Delete') { sendCombo(KeyTable.XK_Delete, 'Delete', true, false); stopEvent(e); return; }
+            }
         }
 
         // Alt behaves more like AltGraph on macOS, so shuffle the
@@ -453,6 +664,9 @@ export default class Keyboard {
     }
 
     _allKeysUp() {
+        if (this._showImePreedit) {
+            this._showImePreedit("");
+        }
         Log.Debug(">> Keyboard.allKeysUp");
         for (let code in this._keyDownList) {
             this._sendKeyEvent(this._keyDownList[code], code, false);
@@ -516,6 +730,83 @@ export default class Keyboard {
 
         // Release (key up) if window loses focus
         window.addEventListener('blur', this._eventHandlers.blur);
+        document.addEventListener('paste', this._eventHandlers.paste);
+
+        // Remote GTK3 caret sync (/ime-caret.json) with debounce & cooldown
+        this._applyRemoteCaret = (d) => {
+            if (!d || typeof d.x !== 'number' || typeof d.y !== 'number') return;
+            if (this._caretNudgeUntil && Date.now() < this._caretNudgeUntil && d.ts && d.ts <= (this._lastCaretTs || 0)) {
+                return;
+            }
+            const ti = this._touchInput;
+            if (!ti) return;
+            const cv = (this._screenInput && this._screenInput.tagName === 'CANVAS')
+                ? this._screenInput
+                : document.querySelector('#noVNC_container canvas');
+            if (!cv || !cv.width || !cv.height) return;
+            const rc = cv.getBoundingClientRect();
+            if (!rc.width || !rc.height) return;
+            const sx = rc.width / cv.width;
+            const sy = rc.height / cv.height;
+            const x = Math.max(16, Math.min(window.innerWidth - 40, Math.round(rc.left + d.x * sx)));
+            const y = Math.max(16, Math.min(window.innerHeight - 28, Math.round(rc.top + d.y * sy)));
+            const h = Math.max(14, Math.min(48, Math.round((d.h || 20) * sy)));
+            this._lastCaretTs = d.ts || 0;
+            this._lastCaretH = h;
+            ti.style.position = 'fixed';
+            ti.style.left = x + 'px';
+            ti.style.top = y + 'px';
+            ti.style.height = h + 'px';
+            const pe = document.getElementById('noVNC_ime_preedit');
+            if (pe && pe.style.display !== 'none') {
+                pe.style.left = Math.max(12, Math.min(window.innerWidth - 160, x)) + 'px';
+                pe.style.top = Math.max(8, y - 30) + 'px';
+            }
+        };
+        this._nudgeCaretByText = (txt) => {
+            if (!txt) return;
+            const ti = this._touchInput;
+            if (!ti) return;
+            const cur = parseFloat(ti.style.left);
+            if (!Number.isFinite(cur)) return;
+            const h = this._lastCaretH || 18;
+            let dx = 0;
+            for (const ch of txt) {
+                dx += ch.codePointAt(0) > 127 ? h * 0.83 : h * 0.47;
+            }
+            const nx = Math.max(16, Math.min(window.innerWidth - 40, Math.round(cur + dx)));
+            ti.style.left = nx + 'px';
+            this._caretNudgeUntil = Date.now() + 400;
+        };
+        this._fetchRemoteCaret = (force = false) => {
+            const now = Date.now();
+            if (!force && this._lastCaretFetch && now - this._lastCaretFetch < 1500) return;
+            if (this._caretInflight) return;
+            this._lastCaretFetch = now;
+            this._caretInflight = true;
+            fetch('./ime-caret.json', { cache: 'no-store' })
+                .then(r => (r.ok ? r.json() : null))
+                .then(d => { if (d) this._applyRemoteCaret(d); })
+                .catch(() => {})
+                .finally(() => { this._caretInflight = false; });
+        };
+        this._scheduleCaretSync = (ms = 300) => {
+            clearTimeout(this._caretTimer);
+            this._caretTimer = setTimeout(() => this._fetchRemoteCaret(false), Math.max(250, ms));
+        };
+        this._onCaretMouseUp = (e) => {
+            if (e.button !== 0) return;
+            this._scheduleCaretSync(280);
+        };
+        this._onCaretKeyUp = (e) => {
+            if (this._imeStarted) return;
+            this._scheduleCaretSync(e.key === 'Meta' ? 350 : 300);
+        };
+        this._onCaretFocus = () => this._scheduleCaretSync(250);
+        this._screenInput.addEventListener('mouseup', this._onCaretMouseUp, true);
+        window.addEventListener('keyup', this._onCaretKeyUp, true);
+        window.addEventListener('focus', this._onCaretFocus);
+        this._scheduleCaretSync(500);
 
         //Log.Debug("<< Keyboard.grab");
     }
@@ -533,6 +824,11 @@ export default class Keyboard {
         this._touchInput.removeEventListener('input', this._eventHandlers.input);
 
         window.removeEventListener('blur', this._eventHandlers.blur);
+        document.removeEventListener('paste', this._eventHandlers.paste);
+        clearTimeout(this._caretTimer);
+        if (this._onCaretMouseUp) this._screenInput.removeEventListener('mouseup', this._onCaretMouseUp, true);
+        if (this._onCaretKeyUp) window.removeEventListener('keyup', this._onCaretKeyUp, true);
+        if (this._onCaretFocus) window.removeEventListener('focus', this._onCaretFocus);
 
         // Release (key up) all keys that are in a down state
         this._allKeysUp();
