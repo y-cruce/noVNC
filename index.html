@@ -13,39 +13,24 @@
     or the fragment:
         http://example.com/#host=HOST&port=PORT&encrypt=1
     -->
-    <title>KasmVNC</title>
+    <title>CDR</title>
 
     <meta charset="utf-8">
+    <link rel="manifest" href="./manifest.json">
+    <link rel="icon" sizes="64x64" type="image/png" href="./assets/claude-icon-64.png?v=2">
+    <link rel="icon" sizes="192x192" type="image/png" href="./assets/claude-icon-192.png?v=2">
+    <link rel="apple-touch-icon" sizes="192x192" type="image/png" href="./assets/claude-icon-192.png?v=2">
 
     <!-- Icons (see app/images/icons/Makefile for what the sizes are for) -->
-    <link rel="icon" sizes="16x16" type="image/png" href="app/images/icons/368_kasm_logo_only_16x16.png">
-    <link rel="icon" sizes="24x24" type="image/png" href="app/images/icons/368_kasm_logo_only_24x24.png">
-    <link rel="icon" sizes="32x32" type="image/png" href="app/images/icons/368_kasm_logo_only_32x32.png">
-    <link rel="icon" sizes="48x48" type="image/png" href="app/images/icons/368_kasm_logo_only_48x48.png">
-    <link rel="icon" sizes="60x60" type="image/png" href="app/images/icons/368_kasm_logo_only_60x60.png">
-    <link rel="icon" sizes="64x64" type="image/png" href="app/images/icons/368_kasm_logo_only_64x64.png">
-    <link rel="icon" sizes="72x72" type="image/png" href="app/images/icons/368_kasm_logo_only_72x72.png">
-    <link rel="icon" sizes="76x76" type="image/png" href="app/images/icons/368_kasm_logo_only_76x76.png">
-    <link rel="icon" sizes="96x96" type="image/png" href="app/images/icons/368_kasm_logo_only_96x96.png">
-    <link rel="icon" sizes="120x120" type="image/png" href="app/images/icons/368_kasm_logo_only_120x120.png">
-    <link rel="icon" sizes="144x144" type="image/png" href="app/images/icons/368_kasm_logo_only_144x144.png">
-    <link rel="icon" sizes="152x152" type="image/png" href="app/images/icons/368_kasm_logo_only_152x152.png">
-    <link rel="icon" sizes="192x192" type="image/png" href="app/images/icons/368_kasm_logo_only_192x192.png">
     <!-- Firefox currently mishandles SVG, see #1419039
-    <link rel="icon" sizes="any" type="image/svg+xml" href="app/images/icons/kasm-icon.svg">
     -->
     <!-- Repeated last so that legacy handling will pick this -->
-    <link rel="icon" sizes="16x16" type="image/png" href="app/images/icons/368_kasm_logo_only_16x16.png">
 
     <!-- Apple iOS Safari settings -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <!-- Home Screen Icons (favourites and bookmarks use the normal icons) -->
-    <link rel="apple-touch-icon" sizes="60x60" type="image/png" href="app/images/icons/368_kasm_logo_only_60x60.png">
-    <link rel="apple-touch-icon" sizes="76x76" type="image/png" href="app/images/icons/368_kasm_logo_only_76x76.png">
-    <link rel="apple-touch-icon" sizes="120x120" type="image/png" href="app/images/icons/368_kasm_logo_only_120x120.png">
-    <link rel="apple-touch-icon" sizes="152x152" type="image/png" href="app/images/icons/368_kasm_logo_only_152x152.png">
 
     <link rel="stylesheet" href="app/styles/base.css">
 
@@ -431,17 +416,17 @@
 
                                             <li>
                                                 <label for="noVNC_setting_dynamic_quality_min">Dynamic Quality Min:</label>
-                                                <input id="noVNC_setting_dynamic_quality_min" type="range" min="0" max="9" value="3" onchange="noVNC_setting_dynamic_quality_min_output.value=value">
+                                                <input id="noVNC_setting_dynamic_quality_min" type="range" min="0" max="9" value="3" oninput="noVNC_setting_dynamic_quality_min_output.value=value">
                                                 <output id="noVNC_setting_dynamic_quality_min_output">3</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_dynamic_quality_max">Dynamic Quality Max:</label>
-                                                <input id="noVNC_setting_dynamic_quality_max" type="range" min="0" max="9" value="9" onchange="noVNC_setting_dynamic_quality_max_output.value=value">
+                                                <input id="noVNC_setting_dynamic_quality_max" type="range" min="0" max="9" value="9" oninput="noVNC_setting_dynamic_quality_max_output.value=value">
                                                 <output id="noVNC_setting_dynamic_quality_max_output">9</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_treat_lossless">Treat Lossless:</label>
-                                                <input id="noVNC_setting_treat_lossless" type="range" min="0" max="9" value="7" onchange="noVNC_setting_treat_lossless_output.value=value">
+                                                <input id="noVNC_setting_treat_lossless" type="range" min="0" max="9" value="7" oninput="noVNC_setting_treat_lossless_output.value=value">
                                                 <output id="noVNC_setting_treat_lossless_output">7</output>
                                             </li>
                                             <li>
@@ -450,27 +435,27 @@
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_jpeg_video_quality">Video JPEG Quality:</label>
-                                                <input id="noVNC_setting_jpeg_video_quality" type="range" min="0" max="9" value="5" onchange="noVNC_setting_jpeg_video_quality_output.value=value">
+                                                <input id="noVNC_setting_jpeg_video_quality" type="range" min="0" max="9" value="5" oninput="noVNC_setting_jpeg_video_quality_output.value=value">
                                                 <output id="noVNC_setting_jpeg_video_quality_output">5</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_webp_video_quality">Video WEBP Quality:</label>
-                                                <input id="noVNC_setting_webp_video_quality" type="range" min="0" max="9" value="5" onchange="noVNC_setting_webp_video_quality_output.value=value">
+                                                <input id="noVNC_setting_webp_video_quality" type="range" min="0" max="9" value="5" oninput="noVNC_setting_webp_video_quality_output.value=value">
                                                 <output id="noVNC_setting_webp_video_quality_output">5</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_video_area">Video Area:</label>
-                                                <input id="noVNC_setting_video_area" type="range" min="0" max="100" value="65" onchange="noVNC_setting_video_area_output.value=value">
+                                                <input id="noVNC_setting_video_area" type="range" min="0" max="100" value="65" oninput="noVNC_setting_video_area_output.value=value">
                                                 <output id="noVNC_setting_video_area_output">65</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_video_time">Video Time:</label>
-                                                <input id="noVNC_setting_video_time" type="range" min="0" max="60" value="5" onchange="noVNC_setting_video_time_output.value=value">
+                                                <input id="noVNC_setting_video_time" type="range" min="0" max="60" value="5" oninput="noVNC_setting_video_time_output.value=value">
                                                 <output id="noVNC_setting_video_time_output">5</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_video_out_time">Video Out Time:</label>
-                                                <input id="noVNC_setting_video_out_time" type="range" min="0" max="60" value="3" onchange="noVNC_setting_video_out_time_output.value=value">
+                                                <input id="noVNC_setting_video_out_time" type="range" min="0" max="60" value="3" oninput="noVNC_setting_video_out_time_output.value=value">
                                                 <output id="noVNC_setting_video_out_time_output">3</output>
                                             </li>
                                             <li>
@@ -517,12 +502,12 @@
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_gop">Keyframe interval (GOP):</label>
-                                                <input id="noVNC_setting_gop" type="range" min="1" max="60" value="24" onchange="noVNC_setting_gop_output.value=value">
+                                                <input id="noVNC_setting_gop" type="range" min="1" max="60" value="24" oninput="noVNC_setting_gop_output.value=value">
                                                 <output id="noVNC_setting_gop_output">24</output>
                                             </li>
                                             <li>
                                                 <label for="noVNC_setting_video_stream_quality">Video quality:</label>
-                                                <input id="noVNC_setting_video_stream_quality" type="range" min="1" max="63" value="43" onchange="noVNC_setting_video_stream_quality_output.value=value">
+                                                <input id="noVNC_setting_video_stream_quality" type="range" min="1" max="63" value="43" oninput="noVNC_setting_video_stream_quality_output.value=value">
                                                 <output id="noVNC_setting_video_stream_quality_output">23</output>
                                             </li>
                                             <li>

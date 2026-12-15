@@ -57,7 +57,7 @@ import { perfLogger } from '../core/util/performance-logger.js';
 // Enable performance logging
 // perfLogger.enable(5000);
 
-const PAGE_TITLE = "KasmVNC";
+const PAGE_TITLE = "CDR";
 
 var currentEventCount = -1;
 var idleCounter = 0;
@@ -333,16 +333,16 @@ const UI = {
         UI.initSetting('webp_video_quality', 5);
         UI.initSetting('video_quality', 2);
         UI.initSetting('anti_aliasing', 0);
-        UI.initSetting('video_rendering_mode', 'canvas2d');
+        UI.initSetting('video_rendering_mode', 'webgl');
         UI.initSetting('video_area', 65);
         UI.initSetting('video_time', 5);
         UI.initSetting('video_out_time', 3);
         UI.initSetting('video_scaling', 2);
         UI.initSetting('max_video_resolution_x', 960);
         UI.initSetting('max_video_resolution_y', 540);
-        UI.initSetting('framerate', FPS.MIN);
-        UI.initSetting('framerate_image_mode', FPS.MIN);
-        UI.initSetting('framerate_streaming_mode', FPS.MIN);
+        UI.initSetting('framerate', 60);
+        UI.initSetting('framerate_image_mode', 60);
+        UI.initSetting('framerate_streaming_mode', 60);
         UI.initSetting('compression', 2);
         UI.initSetting('shared', true);
         UI.initSetting('view_only', false);
@@ -359,17 +359,17 @@ const UI = {
         UI.initSetting('enable_latency_stats', false);
         UI.initSetting('enable_threading', true);
         UI.initSetting('virtual_keyboard_visible', false);
-        UI.initSetting('enable_ime', false);
+        UI.initSetting('enable_ime', true);
         UI.initSetting('touch_mode', 'native');
         UI.initSetting('auto_keyboard', true);
-        UI.initSetting('enable_webrtc', false);
-        UI.initSetting('enable_hidpi', false);
+        UI.initSetting('enable_webrtc', true);
+        UI.initSetting('enable_hidpi', true);
         UI.initSetting('fallback_image_mode', false);
 
-        UI.initSetting(UI_SETTINGS.STREAM_MODE, encodings.pseudoEncodingStreamingModeJpegWebp);
+        UI.initSetting(UI_SETTINGS.STREAM_MODE, encodings.pseudoEncodingStreamingModeAVCSW);
         // UI.initSetting(UI_SETTINGS.HW_PROFILE, UI_SETTING_PROFILE_OPTIONS.BASELINE);
         UI.initSetting(UI_SETTINGS.GOP, this.getSetting('framerate'));
-        UI.initSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 43);
+        UI.initSetting(UI_SETTINGS.VIDEO_STREAM_QUALITY, 24);
         // UI.initSetting(UI_SETTINGS.PRESET, 3);
 
         UI.toggleKeyboardControls();
@@ -391,7 +391,7 @@ const UI = {
             UI.initSetting('resize', 'off');
         } else {
             UI.initSetting('clipboard_up', true);
-            UI.initSetting('clipboard_down', true);
+            UI.initSetting('clipboard_down', false);
             if (isFirefox() || isSafari()) {
                 UI.initSetting('clipboard_seamless', false);
             } else {
@@ -695,6 +695,7 @@ const UI = {
         UI.addSettingChangeHandler('max_video_resolution_y', UI.updateQuality);
         UI.addSettingChangeHandler('framerate_image_mode', () => {
             const value = UI.getSettingElement('framerate_image_mode').value;
+            WebUtil.writeSetting('framerate_image_mode', value);
             UI.getSettingElement('framerate_streaming_mode').value = value;
             WebUtil.writeSetting('framerate_streaming_mode', value);
             UI.updateQuality();
@@ -745,7 +746,7 @@ const UI = {
         UI.addSettingChangeHandler(UI_SETTINGS.STREAM_MODE, UI.streamMode);
         // UI.addSettingChangeHandlerByName(UI_SETTINGS.HW_PROFILE);
         UI.addSettingChangeHandlerByName(UI_SETTINGS.GOP);
-        UI.addSettingChangeHandlerByName(UI_SETTINGS.VIDEO_STREAM_QUALITY);
+        UI.addSettingChangeHandler(UI_SETTINGS.VIDEO_STREAM_QUALITY, UI.videoStreamQuality);
         // UI.addSettingChangeHandlerByName(UI_SETTINGS.PRESET);
     },
 
@@ -956,6 +957,7 @@ const UI = {
     videoStreamQuality(event) {
         if (UI.rfb) {
             UI.rfb.videoStreamQuality = Number(event.target.value);
+            if (UI.rfb._applyEncodingChanges) { UI.rfb._applyEncodingChanges(); }
         }
         Log.Debug('Saving quality:', event.target.value, 'Stream mode:', UI.getSetting(UI_SETTINGS.STREAM_MODE));
         Log.Debug('Codec configs:', UI.rfb?.videoCodecConfigurations);
@@ -3656,6 +3658,11 @@ const UI = {
     keepVirtualKeyboard(event) {
         const input = document.getElementById('noVNC_keyboardinput');
 
+        // Never hijack interactions inside the control bar
+        if (event.target && event.target.closest && event.target.closest('#noVNC_control_bar')) {
+            return;
+        }
+
         // Only prevent focus change if the virtual keyboard is active
         if (document.activeElement != input) {
             return;
@@ -3674,6 +3681,9 @@ const UI = {
                 case 'textarea':
                 case 'select-one':
                 case 'select-multiple':
+                case 'range':
+                case 'number':
+                case 'checkbox':
                     return;
             }
         }
@@ -3834,7 +3844,7 @@ const UI = {
     updateDesktopName(e) {
         UI.desktopName = e.detail.name;
         // Display the desktop name in the document title
-        document.title = e.detail.name + " - " + PAGE_TITLE;
+        document.title = PAGE_TITLE;
     },
 
     inputLockChanged(e) {
