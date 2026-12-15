@@ -602,9 +602,26 @@ export default class Keyboard {
                 if (code === 'KeyW') { sendCombo(KeyTable.XK_BackSpace, 'Backspace', true, false); stopEvent(e); return; }
             }
 
-            // 3) Option+<Arrow/Backspace/Delete> (with Shift word selection support)
+            // 3) Option+<Arrow/Backspace/Delete/Tab> (with Shift word selection & Alt+Tab window switch)
             if (code !== 'AltLeft' && code !== 'AltRight' &&
                 e.altKey && !e.metaKey && !e.ctrlKey) {
+                if (code === 'Tab') {
+                    const ha = 'AltLeft' in this._keyDownList;
+                    const har = 'AltRight' in this._keyDownList;
+                    const hs = 'ShiftLeft' in this._keyDownList || 'ShiftRight' in this._keyDownList;
+                    if (ha) this._sendKeyEvent(KeyTable.XK_Mode_switch, 'AltLeft', false);
+                    if (har) this._sendKeyEvent(KeyTable.XK_ISO_Level3_Shift, 'AltRight', false);
+                    this._sendKeyEvent(KeyTable.XK_Alt_L, 'AltLeft', true);
+                    if (e.shiftKey && !hs) this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', true);
+                    this._sendKeyEvent(KeyTable.XK_Tab, 'Tab', true);
+                    this._sendKeyEvent(KeyTable.XK_Tab, 'Tab', false);
+                    if (e.shiftKey && !hs) this._sendKeyEvent(KeyTable.XK_Shift_L, 'ShiftLeft', false);
+                    this._sendKeyEvent(KeyTable.XK_Alt_L, 'AltLeft', false);
+                    if (ha) this._sendKeyEvent(KeyTable.XK_Mode_switch, 'AltLeft', true);
+                    if (har) this._sendKeyEvent(KeyTable.XK_ISO_Level3_Shift, 'AltRight', true);
+                    stopEvent(e);
+                    return;
+                }
                 if (code === 'ArrowLeft') { sendCombo(KeyTable.XK_Left, 'ArrowLeft', true, e.shiftKey); stopEvent(e); return; }
                 if (code === 'ArrowRight') { sendCombo(KeyTable.XK_Right, 'ArrowRight', true, e.shiftKey); stopEvent(e); return; }
                 if (code === 'Backspace') { sendCombo(KeyTable.XK_BackSpace, 'Backspace', true, false); stopEvent(e); return; }
