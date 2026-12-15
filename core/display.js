@@ -345,8 +345,16 @@ export default class Display {
         }
         //force full resolution on a high DPI monitor where the OS is scaling
         else if (hiDpi) {
-            width = Math.floor(width * this._screens[i].pixelRatio);
-            height = Math.floor(height * this._screens[i].pixelRatio);
+            width = Math.floor((width * this._screens[i].pixelRatio) / 2) * 2;
+            height = Math.floor((height * this._screens[i].pixelRatio) / 2) * 2;
+            if (streamMode === encodings.pseudoEncodingStreamingModeAVCSW) {
+                const mb = Math.ceil(width / 16) * Math.ceil(height / 16);
+                if (width > 3072 || height > 1920 || mb > 21200) {
+                    const sc = Math.min(3072 / width, 1920 / height, Math.sqrt(21000 / mb));
+                    width = Math.floor((width * sc) / 16) * 16;
+                    height = Math.floor((height * sc) / 16) * 16;
+                }
+            }
             scale = 1 / this._screens[i].pixelRatio;
         }
         //physically small device with high DPI
@@ -1404,6 +1412,22 @@ export default class Display {
 
         if (this._asyncFrameQueue[0][3] || force) {
             const frameStart = perfLogger.start('frameProcessing');
+
+            const isPureVideo = (q) => q && q[3] && q[2].length > 0 &&
+                q[2].every((x) => x.type === 'video_frame' || x.type === 'flip' || x.type === 'dummy') &&
+                q[2].some((x) => x.type === 'video_frame');
+            while (this._asyncFrameQueue.length > 1 &&
+                   isPureVideo(this._asyncFrameQueue[0]) &&
+                   isPureVideo(this._asyncFrameQueue[1])) {
+                const stale = this._asyncFrameQueue.shift();
+                for (const r of stale[2]) {
+                    if (r.type === 'video_frame' && r.frame) {
+                        r.frame.close();
+                    }
+                }
+                this._droppedFrames++;
+                this._asyncFrameQueue.push([ 0, 0, [], false, 0, 0 ]);
+            }
 
             let frame = this._asyncFrameQueue[0][2];
             let frameId = this._asyncFrameQueue.shift()[0];

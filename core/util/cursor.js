@@ -195,8 +195,22 @@ export default class Cursor {
             this._updatePosition();
         }
         if (supportsCursorURIs) {
-            let url = this._canvas.toDataURL();
-            this._mode.cssCursor = 'url(' + url + ')' + hotx + ' ' + hoty + ', default';
+            const url = this._canvas.toDataURL();
+            const dpr = window.devicePixelRatio || 1;
+            if (dpr > 1 && Math.max(w, h) >= 40) {
+                const hx = Math.round(hotx / dpr);
+                const hy = Math.round(hoty / dpr);
+                const hiDpiCursor = `image-set(url(${url}) ${dpr}x) ${hx} ${hy}, default`;
+                this._mode.cssCursor = hiDpiCursor;
+                if (this._target && !this._target.style.cursor) {
+                    this._mode.cssCursor = `-webkit-${hiDpiCursor}`;
+                }
+                if (this._target && !this._target.style.cursor) {
+                    this._mode.cssCursor = `url(${url}) ${hotx} ${hoty}, default`;
+                }
+            } else {
+                this._mode.cssCursor = 'url(' + url + ')' + hotx + ' ' + hoty + ', default';
+            }
         }
     }
 

@@ -48,7 +48,7 @@ export const CODEC_VARIANT_NAMES = {
 }
 
 const CODECS = {
-    [CODEC_NAMES.AVC]: 'avc1.64001F', // avc1.42E01E', avc1.42e01f
+    [CODEC_NAMES.AVC]: 'avc1.4D4034', // Main L5.2 (backward-compatible with Constrained Baseline L5.2)
     [CODEC_NAMES.HEVC]: 'hev1.1.6.L123.B0',
     [CODEC_NAMES.AV1]: 'av01.0.04M.08'
 };

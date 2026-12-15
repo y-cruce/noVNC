@@ -331,7 +331,7 @@ export default class RFB extends EventTargetMixin {
         this._decoders[encodings.encodingUDP] = new UDPDecoder();
 
         this._touchInput = touchInput;
-        this._keyboard = new Keyboard(this._canvas, touchInput, navigator.keyboard);
+        this._keyboard = new Keyboard(this._canvas, touchInput, navigator.keyboard, this);
         this._keyboard.onkeyevent = this._handleKeyEvent.bind(this);
         this._textInputFocusGate = new TextInputFocusGate((detail) => {
             this.dispatchEvent(new CustomEvent("textinputfocus", { detail }));
@@ -870,6 +870,7 @@ export default class RFB extends EventTargetMixin {
         if (value !== this._streamMode) {
             this._streamMode = value;
             this._pendingApplyEncodingChanges = true;
+            this._pendingApplyResolutionChange = true;
             if (this._display) {
                 this._display.preferSoftwareDecode = value === encodings.pseudoEncodingStreamingModeAVCNVENC;
             }
@@ -1159,52 +1160,42 @@ export default class RFB extends EventTargetMixin {
     checkLocalClipboard() {
         if (this.clipboardUp && this.clipboardSeamless && this._resendClipboardNextUserDrivenEvent) {
             this._resendClipboardNextUserDrivenEvent = false;
-            if (this.clipboardBinary) {
-                navigator.clipboard.read().then((data) => {
-                    this.clipboardPasteDataFrom(data);
-                }, (err) => {
-                    Log.Debug("No data in clipboard: " + err);
-                });
-            } else {
-                if (navigator.clipboard && navigator.clipboard.readText) {
-                    navigator.clipboard.readText().then(function (text) {
+            // Read text only (<=256KB); external mac-clipboard-sync.py handles images and large payloads.
+            if (navigator.clipboard && navigator.clipboard.readText) {
+                navigator.clipboard.readText().then((text) => {
+                    if (text && text.length <= 262144) {
                         this.clipboardPasteFrom(text);
-                    }.bind(this)).catch(function () {
-                        return Log.Debug("Failed to read system clipboard");
-                    });
-                }
+                    }
+                }).catch(() => {
+                    Log.Debug("Failed to read system clipboard");
+                });
             }
         }
     }
 
-    clipboardPasteFrom(text) {
+    clipboardPasteFrom(text, force = false) {
         if (this._rfbConnectionState !== 'connected' || this._viewOnly) { return; }
         if (!(typeof text === 'string' && text.length > 0)) { return; }
 
         let data = new TextEncoder().encode(text);
-
         let h = hashUInt8Array(data);
-        // avoid resending the same data if larger than 64k
-        if (h === this._clipHash) {
+        if (!force && h === this._clipHash) {
             Log.Debug('No clipboard changes');
             return;
-        } else {
-            this._clipHash = h;
         }
+        this._clipHash = h;
 
-        let dataset = [];
+        let dataset = [ data ];
         let mimes = [ 'text/plain' ];
-        dataset.push(data);
 
         if (this._isPrimaryDisplay) {
             RFB.messages.sendBinaryClipboard(this._sock, dataset, mimes);
         } else {
             this._proxyRFBMessage('sendBinaryClipboard', [ dataset, mimes ]);
         }
-
     }
 
-    async clipboardPasteDataFrom(clipdata) {
+    async clipboardPasteDataFrom(clipdata, force = false) {
         if (this._rfbConnectionState !== 'connected' || this._viewOnly) { return; }
 
         let dataset = [];
@@ -1213,56 +1204,39 @@ export default class RFB extends EventTargetMixin {
         for (let i = 0; i < clipdata.length; i++) {
             for (let ti = 0; ti < clipdata[i].types.length; ti++) {
                 let mime = clipdata[i].types[ti];
+                if (mime !== 'text/plain') {
+                    Log.Info('skipping clip send mime type: ' + mime);
+                    continue;
+                }
+                let blob = await clipdata[i].getType(mime);
+                if (!blob) {
+                    continue;
+                }
+                let buff = await blob.arrayBuffer();
+                if (buff.byteLength > 262144) {
+                    Log.Info('skipping oversized clip payload: ' + buff.byteLength);
+                    continue;
+                }
+                let data = new Uint8Array(buff);
 
-                switch (mime) {
-                    case 'image/png':
-                    case 'text/plain':
-                    case 'text/html':
-                        let blob = await clipdata[i].getType(mime);
-                        if (!blob) {
-                            continue;
-                        }
-                        let buff = await blob.arrayBuffer();
-                        let data = new Uint8Array(buff);
-
-                        if (!h) {
-                            h = hashUInt8Array(data);
-                            // avoid resending the same data if larger than 64k
-                            if (h === this._clipHash) {
-                                Log.Debug('No clipboard changes');
-                                return;
-                            } else {
-                                this._clipHash = h;
-                            }
-                        }
-
-                        if (mimes.includes(mime)) {
-                            continue;
-                        }
-
-                        mimes.push(mime);
-                        dataset.push(data);
-                        Log.Debug('Sending mime type: ' + mime);
-                        break;
-                    default:
-                        Log.Info('skipping clip send mime type: ' + mime)
+                if (!h) {
+                    h = hashUInt8Array(data);
+                    if (!force && h === this._clipHash) {
+                        Log.Debug('No clipboard changes');
+                        return;
+                    }
+                    this._clipHash = h;
                 }
 
+                if (mimes.includes(mime)) {
+                    continue;
+                }
+
+                mimes.push(mime);
+                dataset.push(data);
+                Log.Debug('Sending mime type: ' + mime);
             }
         }
-
-        //if png is present and  text/plain is not, remove other variations of images to save bandwidth
-        //if png is present with text/plain, then remove png. Word will put in a png of copied text
-        if (mimes.includes('image/png') && !mimes.includes('text/plain')) {
-            let i = mimes.indexOf('image/png');
-            mimes = mimes.slice(i, i+1);
-            dataset = dataset.slice(i, i+1);
-        } else if (mimes.includes('image/png') && mimes.includes('text/plain')) {
-            let i = mimes.indexOf('image/png');
-            mimes.splice(i, 1);
-            dataset.splice(i, 1);
-        }
-
 
         if (dataset.length > 0) {
             if (this._isPrimaryDisplay) {
@@ -1271,7 +1245,6 @@ export default class RFB extends EventTargetMixin {
                 this._proxyRFBMessage('sendBinaryClipboard', [ dataset, mimes ]);
             }
         }
-
     }
 
     requestBottleneckStats() {
@@ -2669,7 +2642,27 @@ export default class RFB extends EventTargetMixin {
         }
 
         const pointer = clientToElement(ev.clientX, ev.clientY, this._canvas);
-        this._sendScroll(pointer.x, pointer.y, dX, dY);
+        if (!this._wheelAccum) {
+            this._wheelAccum = { x: pointer.x, y: pointer.y, dx: 0, dy: 0 };
+        }
+        this._wheelAccum.x = pointer.x;
+        this._wheelAccum.y = pointer.y;
+        this._wheelAccum.dx += dX;
+        this._wheelAccum.dy += dY;
+        if (!this._wheelRaf) {
+            this._wheelRaf = window.requestAnimationFrame(() => {
+                this._wheelRaf = 0;
+                const w = this._wheelAccum;
+                if (!w) return;
+                const dx = Math.round(w.dx);
+                const dy = Math.round(w.dy);
+                w.dx -= dx;
+                w.dy -= dy;
+                if (dx !== 0 || dy !== 0) {
+                    this._sendScroll(w.x, w.y, dx, dy);
+                }
+            });
+        }
     }
 
     _handleNativeTouch(ev) {
@@ -3530,7 +3523,7 @@ export default class RFB extends EventTargetMixin {
 
         // Order is important: first options, then streaming mode
         // encs.push(encodings.pseudoEncodingHardwareProfile0 + this.hwEncoderProfile);
-        encs.push(encodings.pseudoEncodingGOP1 + this.gop);
+        // Server-side GOP controls keyframe interval
         encs.push(encodings.pseudoEncodingStreamingVideoQualityLevel0 + this.videoStreamQuality);
 
         encs.push(this.streamMode);
@@ -5218,7 +5211,18 @@ RFB.messages = {
     },
 
     sendBinaryClipboard(sock, dataset, mimes) {
-
+        const filteredData = [];
+        const filteredMimes = [];
+        for (let k = 0; k < dataset.length; k++) {
+            const m = mimes[k] || '';
+            const b = dataset[k];
+            if (m.startsWith('image/') || !b || b.length > 262144) continue;
+            filteredData.push(b);
+            filteredMimes.push(m);
+        }
+        if (filteredData.length === 0) return;
+        dataset = filteredData;
+        mimes = filteredMimes;
 
         const buff = sock._sQ;
         let offset = sock._sQlen;

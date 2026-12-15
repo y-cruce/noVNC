@@ -78,7 +78,7 @@ export default class KasmVideoDecoder {
             displayAspectWidth: screen.width,
             displayAspectHeight: screen.height,
             optimizeForLatency: true,
-            hardwareAcceleration: codecTypeId === encodings.pseudoEncodingStreamingModeAVCNVENC ? 'prefer-software' : 'no-preference',
+            hardwareAcceleration: codecTypeId === encodings.pseudoEncodingStreamingModeAVCNVENC ? 'prefer-software' : 'prefer-hardware',
         };
 
         Log.Debug('Applying decoder config: ', config);
@@ -86,6 +86,15 @@ export default class KasmVideoDecoder {
         try {
             screen.decoder.configure(config);
         } catch (e) {
+            if (config.hardwareAcceleration === 'prefer-hardware') {
+                Log.Warn('prefer-hardware configure failed, falling back to no-preference:', e);
+                try {
+                    screen.decoder.configure({ ...config, hardwareAcceleration: 'no-preference' });
+                    return;
+                } catch (e2) {
+                    e = e2;
+                }
+            }
             Log.Error('Failed to configure decoder: ', e, 'config:', config);
             this._handleDecoderError();
         }

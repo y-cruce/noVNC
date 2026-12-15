@@ -14,11 +14,23 @@ export class WebGLRenderer {
   `;
 
     static fragmentShaderSource = `
+    precision highp float;
     varying highp vec2 uv;
     uniform sampler2D texture;
+    uniform vec2 uTexelSize;
 
     void main(void) {
-      gl_FragColor = texture2D(texture, uv);
+      vec3 c = texture2D(texture, uv).rgb;
+      vec3 n = texture2D(texture, uv + vec2(0.0, -uTexelSize.y)).rgb;
+      vec3 s = texture2D(texture, uv + vec2(0.0,  uTexelSize.y)).rgb;
+      vec3 w = texture2D(texture, uv + vec2(-uTexelSize.x, 0.0)).rgb;
+      vec3 e = texture2D(texture, uv + vec2( uTexelSize.x, 0.0)).rgb;
+      vec3 mn = min(c, min(min(n, s), min(w, e)));
+      vec3 mx = max(c, max(max(n, s), max(w, e)));
+      vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, vec3(1e-5)), 0.0, 1.0));
+      vec3 wgt = amp * (-1.0 / 6.2);
+      vec3 outC = (c + (n + s + w + e) * wgt) / (1.0 + 4.0 * wgt);
+      gl_FragColor = vec4(clamp(outC, 0.0, 1.0), 1.0);
     }
   `;
 
@@ -90,6 +102,7 @@ export class WebGLRenderer {
         }
 
         gl.useProgram(this.shaderProgram);
+        this._texelLoc = gl.getUniformLocation(this.shaderProgram, 'uTexelSize');
 
         // Clean up shaders after linking
         gl.deleteShader(vertexShader);
@@ -273,20 +286,32 @@ export class WebGLRenderer {
         const renderStart = perfLogger.start('webglRender');
 
         const gl = this.gl;
-        const fbWidth = this._canvas2D._target.width;
-        const fbHeight = this._canvas2D._target.height;
+        const tg = this._canvas2D._target;
+        const fbWidth = tg.width;
+        const fbHeight = tg.height;
+        const dpr = window.devicePixelRatio || 1;
+        const cw = parseFloat(tg.style.width) || tg.clientWidth || fbWidth;
+        const ch = parseFloat(tg.style.height) || tg.clientHeight || fbHeight;
+        const pw = Math.max(fbWidth, Math.round(cw * dpr));
+        const ph = Math.max(fbHeight, Math.round(ch * dpr));
 
-        // Resize WebGL canvas only when dimensions change
-        if (this._lastWidth !== fbWidth || this._lastHeight !== fbHeight) {
-            this._resizeWebGLCanvas(fbWidth, fbHeight);
+        // Resize WebGL canvas to native Retina physical pixels when dimensions change
+        if (this._lastWidth !== pw || this._lastHeight !== ph ||
+            this._webglCanvas.style.width !== tg.style.width ||
+            this._webglCanvas.style.height !== tg.style.height) {
+            this._resizeWebGLCanvas(pw, ph);
         }
 
         // Upload frame to texture (GPU operation)
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+        if (this._texelLoc) {
+            gl.uniform2f(this._texelLoc, 1.0 / Math.max(1, w), 1.0 / Math.max(1, h));
+        }
 
-        // Set viewport to video region (Y-flip for WebGL bottom-left origin)
+        const sx = pw / Math.max(1, fbWidth);
+        const sy = ph / Math.max(1, fbHeight);
         const glY = fbHeight - y - h;
-        gl.viewport(x, glY, w, h);
+        gl.viewport(Math.round(x * sx), Math.round(glY * sy), Math.round(w * sx), Math.round(h * sy));
 
         // Render quad
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
