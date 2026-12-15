@@ -37,6 +37,7 @@ export class WebGLRenderer {
     constructor(canvas2D, gl, webglCanvas) {
         this._canvas2D = canvas2D;
         this.gl = gl;
+        this.isWebGL = true;
         this._webglCanvas = webglCanvas;
         this._lastWidth = 0;
         this._lastHeight = 0;
@@ -281,6 +282,10 @@ export class WebGLRenderer {
         this._canvas2D.copyImage(oldX, oldY, newX, newY, w, h);
     }
 
+    hideVideoOverlay() {
+        this._setVideoOverlayVisible(false);
+    }
+
     _setVideoOverlayVisible(visible) {
         if (!this._webglCanvas) return;
         const want = visible ? '' : 'none';
@@ -316,7 +321,9 @@ export class WebGLRenderer {
         // Upload frame to texture (GPU operation)
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
         if (this._texelLoc) {
-            gl.uniform2f(this._texelLoc, 1.0 / Math.max(1, w), 1.0 / Math.max(1, h));
+            const texW = frame.videoWidth || frame.displayWidth || frame.codedWidth || w;
+            const texH = frame.videoHeight || frame.displayHeight || frame.codedHeight || h;
+            gl.uniform2f(this._texelLoc, 1.0 / Math.max(1, texW), 1.0 / Math.max(1, texH));
         }
 
         const sx = pw / Math.max(1, fbWidth);

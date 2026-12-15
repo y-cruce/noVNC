@@ -458,8 +458,8 @@ export default class WebRTCController {
             video.style.pointerEvents = 'none';
             video.style.opacity = '0';
             video.addEventListener('playing', () => {
-                const useWebGL = this._startWebRTCWebGLPump(video, screenId);
-                video.style.opacity = useWebGL ? '0.001' : '1';
+                video.style.opacity = '1';
+                this._startWebRTCWebGLPump(video, screenId);
                 if (pending) this._promotePendingWebRTCScreen(screenId, transport);
             }, { once: true });
             const host = this._rfb._screen || this._rfb._target;
@@ -476,22 +476,38 @@ export default class WebRTCController {
         if (!video || typeof video.requestVideoFrameCallback !== 'function') return false;
         const display = this._rfb && this._rfb._display;
         const renderer = display && display._renderer;
-        if (!renderer || typeof renderer.drawVideoFrame !== 'function') return false;
+        if (!renderer || !renderer.isWebGL || typeof renderer.drawVideoFrame !== 'function') return false;
 
         if (video._webglPumpRunning) return true;
         video._webglPumpRunning = true;
 
-        const renderOne = () => {
+        const stopPump = (fallbackToVideo) => {
+            video._webglPumpRunning = false;
+            if (video._webglPumpHandle && typeof video.cancelVideoFrameCallback === 'function') {
+                try { video.cancelVideoFrameCallback(video._webglPumpHandle); } catch (e) {}
+            }
+            video._webglPumpHandle = null;
+            document.removeEventListener('visibilitychange', onResume);
+            window.removeEventListener('focus', onResume);
+            if (fallbackToVideo) {
+                const curRenderer = this._rfb && this._rfb._display && this._rfb._display._renderer;
+                if (curRenderer && typeof curRenderer.hideVideoOverlay === 'function') {
+                    curRenderer.hideVideoOverlay();
+                }
+                video.style.opacity = '1';
+            }
+        };
+
+        const drawFrame = () => {
             if (!video._webglPumpRunning || !video.parentNode) {
-                video._webglPumpRunning = false;
-                return;
+                stopPump(false);
+                return false;
             }
             const curDisplay = this._rfb && this._rfb._display;
             const curRenderer = curDisplay && curDisplay._renderer;
-            if (!curRenderer || typeof curRenderer.drawVideoFrame !== 'function') {
-                video._webglPumpRunning = false;
-                video.style.opacity = '1';
-                return;
+            if (!curRenderer || !curRenderer.isWebGL || typeof curRenderer.drawVideoFrame !== 'function') {
+                stopPump(true);
+                return false;
             }
             if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 &&
                 curDisplay.screens && curDisplay.screens.length > 0) {
@@ -502,15 +518,30 @@ export default class WebRTCController {
                     video.style.opacity = '0.001';
                 } catch (e) {
                     Log.Warn('WebRTC WebGL CAS render failed, falling back to <video>: ' + e);
-                    video._webglPumpRunning = false;
-                    video.style.opacity = '1';
-                    return;
+                    stopPump(true);
+                    return false;
                 }
             }
+            return true;
+        };
+
+        const onResume = () => {
+            if (document.visibilityState === 'hidden') return;
+            drawFrame();
+        };
+
+        const renderOne = () => {
+            if (!drawFrame()) return;
             video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
         };
 
-        video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
+        video._stopWebGLPump = () => stopPump(false);
+        document.addEventListener('visibilitychange', onResume);
+        window.addEventListener('focus', onResume);
+
+        if (drawFrame()) {
+            video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
+        }
         return true;
     }
 
@@ -577,6 +608,9 @@ export default class WebRTCController {
         const oldLive  = slot.live;
         const oldVideo = oldLive && oldLive.video;
         if (oldLive) { try { oldLive.stop(); } catch (e) {} }
+        if (oldVideo && typeof oldVideo._stopWebGLPump === 'function') {
+            oldVideo._stopWebGLPump();
+        }
         if (oldVideo && oldVideo.parentNode) {
             oldVideo.parentNode.removeChild(oldVideo);
         }
