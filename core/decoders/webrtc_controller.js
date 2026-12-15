@@ -458,7 +458,8 @@ export default class WebRTCController {
             video.style.pointerEvents = 'none';
             video.style.opacity = '0';
             video.addEventListener('playing', () => {
-                video.style.opacity = '1';
+                const useWebGL = this._startWebRTCWebGLPump(video, screenId);
+                video.style.opacity = useWebGL ? '0.001' : '1';
                 if (pending) this._promotePendingWebRTCScreen(screenId, transport);
             }, { once: true });
             const host = this._rfb._screen || this._rfb._target;
@@ -469,6 +470,48 @@ export default class WebRTCController {
         } catch (e) {
             Log.Warn('Failed to mount WebRTC <video> (screen ' + screenId + '): ' + e);
         }
+    }
+
+    _startWebRTCWebGLPump(video, screenId) {
+        if (!video || typeof video.requestVideoFrameCallback !== 'function') return false;
+        const display = this._rfb && this._rfb._display;
+        const renderer = display && display._renderer;
+        if (!renderer || typeof renderer.drawVideoFrame !== 'function') return false;
+
+        if (video._webglPumpRunning) return true;
+        video._webglPumpRunning = true;
+
+        const renderOne = () => {
+            if (!video._webglPumpRunning || !video.parentNode) {
+                video._webglPumpRunning = false;
+                return;
+            }
+            const curDisplay = this._rfb && this._rfb._display;
+            const curRenderer = curDisplay && curDisplay._renderer;
+            if (!curRenderer || typeof curRenderer.drawVideoFrame !== 'function') {
+                video._webglPumpRunning = false;
+                video.style.opacity = '1';
+                return;
+            }
+            if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0 &&
+                curDisplay.screens && curDisplay.screens.length > 0) {
+                const vp = curDisplay.screens[0];
+                const rect = this._webrtcScreenRect(screenId);
+                try {
+                    curRenderer.drawVideoFrame(video, rect.x - vp.x, rect.y - vp.y, rect.width, rect.height);
+                    video.style.opacity = '0.001';
+                } catch (e) {
+                    Log.Warn('WebRTC WebGL CAS render failed, falling back to <video>: ' + e);
+                    video._webglPumpRunning = false;
+                    video.style.opacity = '1';
+                    return;
+                }
+            }
+            video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
+        };
+
+        video._webglPumpHandle = video.requestVideoFrameCallback(renderOne);
+        return true;
     }
 
     // The layer sits over the visible canvas and clips the video to it. The

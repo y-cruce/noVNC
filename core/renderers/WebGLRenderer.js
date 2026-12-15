@@ -51,7 +51,7 @@ export class WebGLRenderer {
         this._watermarkCanvas.style.left = '0';
         this._watermarkCanvas.style.top = '0';
         this._watermarkCanvas.style.pointerEvents = 'none';
-        this._watermarkCanvas.style.zIndex = '2';
+        this._watermarkCanvas.style.zIndex = '3';
         this._watermarkCanvas.style.width = '0px';
         this._watermarkCanvas.style.height = '0px';
         this._watermarkCtx = this._watermarkCanvas.getContext('2d');
@@ -327,8 +327,15 @@ export class WebGLRenderer {
         // Render quad
         gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
 
-        // Close frame to release resources
-        frame.close();
+        // Ensure WebGL canvas sits above WebRTC <video> layer (zIndex: 1) when active
+        if (this._webglCanvas.style.zIndex !== '2') {
+            this._webglCanvas.style.zIndex = '2';
+        }
+
+        // Close WebCodecs VideoFrame (HTMLVideoElement has no close())
+        if (typeof frame.close === 'function') {
+            frame.close();
+        }
 
         perfLogger.end('webglRender', renderStart);
     }
