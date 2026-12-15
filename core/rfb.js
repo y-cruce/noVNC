@@ -1158,19 +1158,10 @@ export default class RFB extends EventTargetMixin {
     }
 
     checkLocalClipboard() {
-        if (this.clipboardUp && this.clipboardSeamless && this._resendClipboardNextUserDrivenEvent) {
-            this._resendClipboardNextUserDrivenEvent = false;
-            // Read text only (<=256KB); external mac-clipboard-sync.py handles images and large payloads.
-            if (navigator.clipboard && navigator.clipboard.readText) {
-                navigator.clipboard.readText().then((text) => {
-                    if (text && text.length <= 262144) {
-                        this.clipboardPasteFrom(text);
-                    }
-                }).catch(() => {
-                    Log.Debug("Failed to read system clipboard");
-                });
-            }
-        }
+        // Mac -> X11 clipboard sync is owned exclusively by mac-clipboard-sync.py.
+        // Calling navigator.clipboard.readText() -> clipboardPasteFrom() on refocus/click
+        // races with IME _commitViaClipboard() and overwrites Xvnc's transient clipboard.
+        this._resendClipboardNextUserDrivenEvent = false;
     }
 
     clipboardPasteFrom(text, force = false) {
